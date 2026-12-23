@@ -13,7 +13,7 @@ from tkinter import (filedialog, messagebox, ttk)
 from .clients import (Ali1688Client, VerificationRequired, parse_inputs, row_from_legacy)
 from .config import (BRAND_BLACKLIST_FILE, EXPORT_DIR, ITEM_BLACKLIST_FILE, SETTINGS_FILE, CONFIG_DIR, TITLE_BLACKLIST_FILE, ensure_files, import_legacy_setsoft, load_lines, load_settings, save_lines, save_settings)
 from .cookies import (extract_x5sec_cookie, load_cookie_json, merge_cookie_preserving_login)
-from .exporter import (append_freight, append_image_search, export_freight, export_image_search, read_legacy_csv)
+from .exporter import (append_freight, append_image_search, export_freight, export_freight_xlsx, export_image_search, export_image_search_xlsx, read_legacy_csv)
 from .filters import (evaluate_row, to_float, wash_row)
 from .models import (ProductRow, RunOptions, timestamp_name)
 ALI1688_LOGIN_URL = 'https://login.1688.com/member/signin.htm'
@@ -134,7 +134,9 @@ class App(tk.Tk):
         self._pending_image_auto_parse_rows = []
         self.image_autosave_path = None
         self.image_merged_export_path = None
+        self.image_merged_export_xlsx_path = None
         self.freight_autosave_path = None
+        self.freight_autosave_xlsx_path = None
         self._event_drain_limit = 120
         self.freight_run_status_var = tk.StringVar(value='待开始')
         self._freight_running = False
@@ -1000,7 +1002,9 @@ class App(tk.Tk):
         self.image_run_status_var.set(f'搜款中  已完成 0/{self._image_total}')
         self._set_image_controls()
         self.image_merged_export_path = None
+        self.image_merged_export_xlsx_path = None
         self.freight_autosave_path = None
+        self.freight_autosave_xlsx_path = None
         self.image_autosave_path = self._new_export_path('以图找同款', timestamp_name('符合要求数据'))
         export_image_search(self.image_autosave_path, [])
         self._log(f'本次任务将实时保存符合要求数据到：{self.image_autosave_path}')
@@ -1157,8 +1161,6 @@ class App(tk.Tk):
             stopped = self.stop_flag.is_set()
             executor.shutdown(wait=not stopped, cancel_futures=stopped)
         self._thread_log('以图找同款任务完成。')
-        if _as_bool(self.settings.get('image_auto_parse', False)) and self.rows:
-            self._pending_image_auto_parse_rows = [row for row in self.rows if isinstance(row, ProductRow) if row.checked if row.offer_url.strip()]
         self.events.put(('image_done', {'total': len(inputs), 'stopped': self.stop_flag.is_set()}))
 
     def _start_freight(self) -> 'None':
@@ -1174,8 +1176,9 @@ class App(tk.Tk):
             return
         self._prepare_freight_rows(inputs)
         self.freight_autosave_path = self._new_export_path('1688', '运费价格解析', timestamp_name('符合要求数据'))
+        self.freight_autosave_xlsx_path = self.freight_autosave_path.with_suffix('.xlsx')
         export_freight(self.freight_autosave_path, [])
-        self._log(f'本次任务将实时保存符合要求数据到：{self.freight_autosave_path}')
+        self._log(f'本次任务将实时保存符合要求数据到：{self.freight_autosave_path}（完成后同步生成 xlsx）')
         self._freight_running = True
         self._freight_paused = False
         self._set_freight_controls()
@@ -1186,17 +1189,22 @@ class App(tk.Tk):
         if not targets:
             self._log('搜同款自动解析已跳过：没有可解析的1688链接。')
             return
-        if self.worker and self.worker.is_alive():
+        if self.worker and self.worker.is_alive() and getattr(self.worker, 'name', '') != '以图找同款':
             self._pending_image_auto_parse_rows = list(targets)
             self._log('搜同款自动解析已排队，等待当前解析任务完成。')
             return
+        if self.worker and self.worker.is_alive() and getattr(self.worker, 'name', '') == '以图找同款':
+            self.worker.join(timeout=5)
+            self.worker = None
         self._prepare_freight_rows([row.offer_url for row in targets])
         if hasattr(self, 'freight_status_var'):
             self.freight_status_var.set(f'已从搜同款自动导入 {len(targets)} 条 1688 商品链接')
         self.freight_autosave_path = self._new_export_path('1688', '运费价格解析', timestamp_name('搜同款自动解析符合要求数据'))
+        self.freight_autosave_xlsx_path = self.freight_autosave_path.with_suffix('.xlsx')
         export_freight(self.freight_autosave_path, [])
-        self._log(f'搜同款自动解析将实时保存符合要求数据到：{self.freight_autosave_path}')
+        self._log(f'搜同款自动解析将实时保存符合要求数据到：{self.freight_autosave_path}（完成后同步生成 xlsx）')
         self.image_merged_export_path = self._new_export_path('以图找同款', timestamp_name('搜同款自动解析合并数据'))
+        self.image_merged_export_xlsx_path = self.image_merged_export_path.with_suffix('.xlsx')
         export_image_search(self.image_merged_export_path, self.rows)
         self._log(f'搜同款自动解析合并文件已创建：{self.image_merged_export_path}')
         self._freight_running = True
@@ -1210,6 +1218,7 @@ class App(tk.Tk):
         options = self._run_options()
         total = len(rows)
         completed = 0
+        qualified_count = 0
         requested_workers = max(1, int(options.workers or 1))
         worker_count = max(1, min(requested_workers, len(rows) or 1))
         self._thread_log(f'搜同款自动解析使用 {worker_count} 个线程。')
@@ -1252,6 +1261,8 @@ class App(tk.Tk):
                 if parsed.consign_info_status:
                     parsed.result = f'{parsed.result}；{parsed.consign_info_status}' if parsed.result else parsed.consign_info_status
                 self._apply_image_parse_result(item, parsed)
+                if parsed.checked:
+                    qualified_count += 1
                 if index < len(self.freight_rows):
                     self.freight_rows[index] = parsed
                     self.events.put(('freight_row', {'index': index, 'row': parsed}))
@@ -1268,7 +1279,7 @@ class App(tk.Tk):
             executor.shutdown(wait=not stopped, cancel_futures=stopped)
         self._thread_log(f'搜同款自动解析完成。共解析 {completed}/{total} 条。')
         self.events.put(('image_parse_done', {'total': total, 'completed': completed}))
-        self.events.put(('freight_done', {'total': total, 'qualified': 0, 'filtered': 0, 'stopped': self.stop_flag.is_set()}))
+        self.events.put(('freight_done', {'total': total, 'qualified': qualified_count, 'filtered': total - qualified_count, 'stopped': self.stop_flag.is_set()}))
 
     @staticmethod
     def _apply_image_parse_result(target: 'ProductRow', parsed: 'ProductRow') -> 'None':
@@ -1417,10 +1428,13 @@ class App(tk.Tk):
                     qualified = sum((1 for row in self.rows if isinstance(row, ProductRow) if row.checked))
                     _done_word = '已停止' if stopped else '已完成'
                     self.image_run_status_var.set(f'{_done_word}：共 {self._image_total} 条，输出 {len(self.rows)} 条，符合 {qualified} 条')
-                    if not stopped and self._pending_image_auto_parse_rows:
-                        pending = list(self._pending_image_auto_parse_rows)
-                        self._pending_image_auto_parse_rows = []
-                        self._start_auto_parse_after_image(pending)
+                    self._pending_image_auto_parse_rows = []
+                    if not stopped and _as_bool(self.settings.get('image_auto_parse', False)):
+                        pending = [row for row in self.rows if isinstance(row, ProductRow) if row.checked if row.offer_url.strip()]
+                        if pending:
+                            if self.worker and self.worker.is_alive() and getattr(self.worker, 'name', '') == '以图找同款':
+                                self.worker.join(timeout=5)
+                            self._start_auto_parse_after_image(pending)
                 elif kind == 'image_parse_row':
                     if isinstance(payload, dict):
                         index = int(payload.get('index', -1))
@@ -1435,6 +1449,9 @@ class App(tk.Tk):
                     if self.image_merged_export_path:
                         export_image_search(self.image_merged_export_path, self.rows)
                         self._log(f'搜同款自动解析完成：{completed}/{total}，已生成合并文件：{self.image_merged_export_path}')
+                    if self.image_merged_export_xlsx_path:
+                        export_image_search_xlsx(self.image_merged_export_xlsx_path, self.rows)
+                        self._log(f'搜同款自动解析合并 Excel 已生成：{self.image_merged_export_xlsx_path}')
                     self.image_run_status_var.set(f'搜款+解析已完成：共 {len(self.rows)} 条')
                 elif kind == 'freight_row':
                     if isinstance(payload, dict):
@@ -1457,6 +1474,9 @@ class App(tk.Tk):
                     filtered = int(summary.get('filtered', 0))
                     stopped = bool(summary.get('stopped'))
                     _done_word = '已停止' if stopped else '已完成'
+                    if self.freight_autosave_xlsx_path and not stopped:
+                        export_freight_xlsx(self.freight_autosave_xlsx_path, [row for row in self.freight_rows if row.checked])
+                        self._log(f'解析符合要求 Excel 已生成：{self.freight_autosave_xlsx_path}')
                     self.freight_run_status_var.set(f'{_done_word}：共 {total} 条，符合 {qualified} 条，过滤 {filtered} 条')
                 elif kind == 'verification_required':
                     self._handle_verification_required(payload)
