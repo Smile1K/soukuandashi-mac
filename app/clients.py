@@ -549,11 +549,13 @@ class Ali1688Client:
         if not offer_id:
             row.consign_info_status = '代发指标接口缺少offerId'
             return
+        payload = {}
         try:
             payload = self._offer_consign_info_request(offer_id, row.offer_url)
         except RuntimeError as exc:
             row.consign_info_status = f'代发指标接口失败：{exc}'
             self.log(f'{row.consign_info_status}，{row.offer_url}')
+            return
         _apply_offer_consign_info(row, payload)
 
     def _offer_consign_info_request(self, offer_id: 'str', offer_url: 'str') -> 'dict':
