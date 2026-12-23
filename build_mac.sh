@@ -47,8 +47,8 @@ if [ ! -d "$APP_PATH" ]; then
     exit 1
 fi
 
-echo "==> Ad-hoc 签名（本机自用，不需要 Apple 开发者账号）"
-codesign --force --deep --sign - "$APP_PATH" >/dev/null 2>&1 || echo "codesign 跳过（不影响本机运行）"
+echo "==> Ad-hoc 签名（本机自用，不需要 Apple 开发者账号；避免 --deep 破坏内部 framework 签名）"
+codesign --force --sign - "$APP_PATH" >/dev/null 2>&1 || echo "codesign 跳过（不影响本机运行）"
 
 echo "==> 生成 DMG"
 rm -f "dist/${DMG_NAME}.dmg"
@@ -63,3 +63,6 @@ echo "安装方法：打开 dmg，把 ${APP_NAME}.app 拖到 /Applications。"
 echo "首次打开若提示“无法验证开发者/已损坏”，请执行："
 echo "  xattr -dr com.apple.quarantine \"/Applications/${APP_NAME}.app\""
 echo "或右键 App -> 打开 -> 仍要打开。"
+echo "若仍然闪退，终端执行下面命令可看到具体报错："
+echo "  \"$APP_PATH/Contents/MacOS/${APP_NAME}\""
+echo "启动异常日志也会写到： ~/Library/Logs/1688搜款大师_crash.log"

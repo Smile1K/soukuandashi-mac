@@ -1,6 +1,6 @@
 #!/bin/bash
 # 一键启动 macOS 上的签名服务(17863) + 本地桥接(8790)
-# 前置：Android 模拟器 / 真机已启动，1688 App 已安装并登录，设备上已放好 frida-server 16.5.6（/data/local/tmp/fs16）
+# 前置：Android 模拟器 / 真机已启动，1688 App 已安装，设备上已放好 frida-server 16.5.6（/data/local/tmp/fs16）
 set -euo pipefail
 cd "$(dirname "$0")"
 

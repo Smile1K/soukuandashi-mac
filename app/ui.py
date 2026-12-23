@@ -13,7 +13,12 @@ from tkinter import (filedialog, messagebox, ttk)
 from .clients import (Ali1688Client, VerificationRequired, parse_inputs, row_from_legacy)
 from .config import (BRAND_BLACKLIST_FILE, EXPORT_DIR, ITEM_BLACKLIST_FILE, SETTINGS_FILE, CONFIG_DIR, TITLE_BLACKLIST_FILE, ensure_files, import_legacy_setsoft, load_lines, load_settings, save_lines, save_settings)
 from .cookies import (extract_x5sec_cookie, load_cookie_json, merge_cookie_preserving_login)
-from .exporter import (append_freight, append_image_search, export_freight, export_freight_xlsx, export_image_search, export_image_search_xlsx, read_legacy_csv)
+from .exporter import (append_freight, append_image_search, export_freight, export_image_search, read_legacy_csv)
+try:
+    from .exporter import export_freight_xlsx, export_image_search_xlsx
+except ImportError:
+    export_freight_xlsx = None
+    export_image_search_xlsx = None
 from .filters import (evaluate_row, to_float, wash_row)
 from .models import (ProductRow, RunOptions, timestamp_name)
 ALI1688_LOGIN_URL = 'https://login.1688.com/member/signin.htm'
@@ -1449,7 +1454,7 @@ class App(tk.Tk):
                     if self.image_merged_export_path:
                         export_image_search(self.image_merged_export_path, self.rows)
                         self._log(f'搜同款自动解析完成：{completed}/{total}，已生成合并文件：{self.image_merged_export_path}')
-                    if self.image_merged_export_xlsx_path:
+                    if self.image_merged_export_xlsx_path and export_image_search_xlsx:
                         export_image_search_xlsx(self.image_merged_export_xlsx_path, self.rows)
                         self._log(f'搜同款自动解析合并 Excel 已生成：{self.image_merged_export_xlsx_path}')
                     self.image_run_status_var.set(f'搜款+解析已完成：共 {len(self.rows)} 条')
@@ -1474,7 +1479,7 @@ class App(tk.Tk):
                     filtered = int(summary.get('filtered', 0))
                     stopped = bool(summary.get('stopped'))
                     _done_word = '已停止' if stopped else '已完成'
-                    if self.freight_autosave_xlsx_path and not stopped:
+                    if self.freight_autosave_xlsx_path and not stopped and export_freight_xlsx:
                         export_freight_xlsx(self.freight_autosave_xlsx_path, [row for row in self.freight_rows if row.checked])
                         self._log(f'解析符合要求 Excel 已生成：{self.freight_autosave_xlsx_path}')
                     self.freight_run_status_var.set(f'{_done_word}：共 {total} 条，符合 {qualified} 条，过滤 {filtered} 条')

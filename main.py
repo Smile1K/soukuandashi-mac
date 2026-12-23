@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import os
 import sys
+import traceback
+from pathlib import Path
 
 
 def _ensure_stdio() -> None:
@@ -44,5 +46,48 @@ def main() -> int:
     return 0
 
 
+def _crash_log_path() -> Path:
+    try:
+        if sys.platform == 'darwin':
+            return Path.home() / 'Library/Logs/1688搜款大师_crash.log'
+        if sys.platform == 'win32':
+            return Path(os.environ.get('LOCALAPPDATA') or Path.home()) / '1688搜款大师_crash.log'
+    except Exception:
+        pass
+    return Path.cwd() / '1688搜款大师_crash.log'
+
+
+def _report_fatal(exc_text: str) -> None:
+    """--windowed 打包后异常默认静默消失，把堆栈落盘并尽量弹窗提示。"""
+    log_path = _crash_log_path()
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(exc_text, encoding='utf-8', errors='replace')
+    except Exception:
+        pass
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showerror(
+            '1688搜款大师 启动失败',
+            (exc_text[-1400:] + '\n\n完整日志：' + str(log_path)),
+        )
+        root.destroy()
+    except Exception:
+        pass
+    try:
+        print(exc_text, file=sys.stderr)
+    except Exception:
+        pass
+
+
 if __name__ == '__main__':
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except SystemExit:
+        raise
+    except BaseException:
+        _report_fatal(traceback.format_exc())
+        raise SystemExit(1)

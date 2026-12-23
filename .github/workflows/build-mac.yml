@@ -33,20 +33,25 @@ jobs:
           PYTHON_BIN: python3
         run: bash build_mac.sh
 
-      - name: 校验产物架构
+      - name: 校验产物架构与源码一致性
         run: |
           file "dist/1688搜款大师.app/Contents/MacOS/1688搜款大师"
           ls -lh "dist/1688搜款大师-mac.dmg"
+          grep -q "def export_freight_xlsx" app/exporter.py
+          grep -q "def export_image_search_xlsx" app/exporter.py
+          if [ -f "dist/1688搜款大师.app/Contents/Frameworks/app/exporter.py" ]; then
+            grep -q "def export_freight_xlsx" "dist/1688搜款大师.app/Contents/Frameworks/app/exporter.py"
+          fi
 
-      - name: 上传 ARM64 DMG 到 Release（可直接下载）
+      - name: 上传 ARM64 DMG 到 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp "dist/1688搜款大师-mac.dmg" "dist/1688SouKuan-mac-arm64.dmg"
+          cp "dist/1688搜款大师-mac.dmg" "dist/1688SouKuan-mac-arm64-v2.dmg"
           gh release delete mac-arm64 --yes 2>/dev/null || true
-          gh release create mac-arm64 "dist/1688SouKuan-mac-arm64.dmg" \
-            --title "1688搜款大师 macOS arm64" \
-            --notes "Apple Silicon (arm64) 安装包。首次打开若提示已损坏/无法验证开发者，终端执行：xattr -dr com.apple.quarantine \"/Applications/1688搜款大师.app\""
+          gh release create mac-arm64 "dist/1688SouKuan-mac-arm64-v2.dmg" \
+            --title "1688搜款大师 macOS arm64（修复版）" \
+            --notes "修复启动闪退（exporter.py 与 ui.py 版本不一致导致 ImportError）；含自动解析与 xlsx 导出。首次打开若提示已损坏，终端执行：xattr -dr com.apple.quarantine \"/Applications/1688搜款大师.app\""
 
       - name: 上传 ARM64 DMG 为 Actions 产物
         uses: actions/upload-artifact@v4
