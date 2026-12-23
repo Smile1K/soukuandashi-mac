@@ -1,0 +1,8 @@
+# 运行依赖（macOS / Windows / Linux 通用）
+# pywebview 在 macOS 上会自动带上 pyobjc（Cocoa / WebKit）依赖
+pywebview>=5.0
+pyobjc-framework-Cocoa>=10.0; sys_platform == "darwin"
+pyobjc-framework-WebKit>=10.0; sys_platform == "darwin"
+
+# 打包依赖（仅打包 .app / .dmg 时需要）
+pyinstaller>=6.0

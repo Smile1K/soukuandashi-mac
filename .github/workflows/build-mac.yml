@@ -1,0 +1,45 @@
+name: Build macOS ARM64 DMG
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build-arm64:
+    runs-on: macos-14            # Apple Silicon，原生 arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12 (arm64)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: arm64
+
+      - name: 检查 Python / tkinter / 架构
+        run: |
+          python -c "import sys, platform, tkinter; print(sys.version); print('arch=', platform.machine()); print('tk=', tkinter.TkVersion)"
+          test "$(uname -m)" = "arm64"
+          if ! python -c "import _tkinter" 2>/dev/null; then
+            brew install python-tk@3.12
+          fi
+
+      - name: 构建 .app 与 .dmg
+        env:
+          PYTHON_BIN: python3
+        run: bash build_mac.sh
+
+      - name: 校验产物架构
+        run: |
+          file "dist/1688搜款大师.app/Contents/MacOS/1688搜款大师"
+          ls -lh "dist/1688搜款大师-mac.dmg"
+
+      - name: 上传 ARM64 DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: 1688搜款大师-mac-arm64
+          path: dist/1688搜款大师-mac.dmg
+          if-no-files-found: error
+          retention-days: 30

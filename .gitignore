@@ -1,0 +1,10 @@
+.venv/
+build/
+dist/
+__pycache__/
+*.pyc
+.DS_Store
+bridge/.venv/
+bridge/logs/
+bridge/results_cache.jsonl
+*.spec.bak
