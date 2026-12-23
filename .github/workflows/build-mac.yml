@@ -7,7 +7,7 @@ on:
 
 jobs:
   build-arm64:
-    runs-on: macos-14            # Apple Silicon，原生 arm64
+    runs-on: macos-latest        # GitHub 当前指向 Apple Silicon (arm64)
     steps:
       - name: Checkout
         uses: actions/checkout@v4
