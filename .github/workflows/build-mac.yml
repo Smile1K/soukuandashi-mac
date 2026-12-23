@@ -8,6 +8,8 @@ on:
 jobs:
   build-arm64:
     runs-on: macos-latest        # GitHub 当前指向 Apple Silicon (arm64)
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -36,7 +38,16 @@ jobs:
           file "dist/1688搜款大师.app/Contents/MacOS/1688搜款大师"
           ls -lh "dist/1688搜款大师-mac.dmg"
 
-      - name: 上传 ARM64 DMG
+      - name: 上传 ARM64 DMG 到 Release（可直接下载）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete mac-arm64 --yes 2>/dev/null || true
+          gh release create mac-arm64 "dist/1688搜款大师-mac.dmg#1688搜款大师-mac-arm64.dmg" \
+            --title "1688搜款大师 macOS arm64" \
+            --notes "Apple Silicon (arm64) 安装包。首次打开若提示已损坏/无法验证开发者，终端执行：xattr -dr com.apple.quarantine \"/Applications/1688搜款大师.app\""
+
+      - name: 上传 ARM64 DMG 为 Actions 产物
         uses: actions/upload-artifact@v4
         with:
           name: 1688搜款大师-mac-arm64
