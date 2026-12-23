@@ -538,7 +538,7 @@ class App(tk.Tk):
         ttk.Checkbutton(row4, text='按48小时揽收率二次筛选', variable=self._bool_var('image_pickup_rate_filter', False)).pack(side='left')
         self._setting_inline(row4, 'image_min_pickup_rate_48h', '大于', 5)
         ttk.Label(row4, text='%').pack(side='left')
-        ttk.Checkbutton(row4, text='搜完自动解析', variable=self._bool_var('image_auto_parse', False)).pack(side='left', padx=(14, 0))
+        ttk.Checkbutton(row4, text='搜完自动解析', variable=self._bool_var('image_auto_parse', True)).pack(side='left', padx=(14, 0))
         self._input_actions(box)
 
     def _input_actions(self, parent: 'tk.Widget') -> 'None':
@@ -631,7 +631,8 @@ class App(tk.Tk):
         hint = '显示栏（复制中链接点击粘贴按钮（链接一行一个奥）商品链接格式：https://detail.1688.com/offer/637357810004.html）也可以将【1688搜同款】保存的表格内的全部数据直接复制粘贴进来，进行分析'
         ttk.Label(left, text=hint).pack(anchor='w', padx=4)
         self.freight_table = self._table(left, ('idx', 'offer_url', 'offer_title', 'offer_price', 'offer_sales', 'freight', 'brand', 'item_no', 'seller_wangwang', 'delivery_hours', 'pickup_rate_24h', 'pickup_rate_48h', 'support_platforms', 'seven_day_return', 'category', 'min_order', 'offer_image', 'trust_pass', 'result'), ('序号', '商品链接', '标题', '代发价', '销量', '运费', '品牌', '货号', '一件代发', '发货时间', '24小时揽收率', '48小时揽收率', '支持面单', '7天无理由退换', '类目', '起批量', '主图链接', '诚信通', '运行结果'), height=26)
-        setattr(self.freight_table, '_display_limit', 0)
+        # macOS 的 ttk.Treeview 一次插入几千行 × 19 列容易崩溃/卡死，限制可见行数（数据仍全部保存在内存和导出文件）
+        setattr(self.freight_table, '_display_limit', 600)
         self.freight_status_var = tk.StringVar(value='未导入链接')
         ttk.Label(left, textvariable=self.freight_status_var, style='Hint.TLabel').pack(anchor='w', pady=(0, 2))
         self.freight_input = tk.Text(left, height=5)
@@ -1254,32 +1255,17 @@ class App(tk.Tk):
                 if index < len(self.freight_rows):
                     self.freight_rows[index] = parsed
                     self.events.put(('freight_row', {'index': index, 'row': parsed}))
-                self.events.put(('image_parse_row', {'index': image_index, 'row': item}))
-                completed += 1
-                self._freight_done = completed
-                _sleep_between_image_requests(options.delay_seconds)
-                continue
-            else:
                 try:
                     image_index = self.rows.index(item)
                 except ValueError:
                     image_index = index
-                finally:
-                    stopped = self.stop_flag.is_set()
-                    executor.shutdown(wait=not stopped, cancel_futures=stopped)
-        finally:
-            try:
-                image_index = self.rows.index(item)
-            except ValueError:
-                image_index = index
-            else:
                 self.events.put(('image_parse_row', {'index': image_index, 'row': item}))
                 completed += 1
                 self._freight_done = completed
                 _sleep_between_image_requests(options.delay_seconds)
-            finally:
-                stopped = self.stop_flag.is_set()
-                executor.shutdown(wait=not stopped, cancel_futures=stopped)
+        finally:
+            stopped = self.stop_flag.is_set()
+            executor.shutdown(wait=not stopped, cancel_futures=stopped)
         self._thread_log(f'搜同款自动解析完成。共解析 {completed}/{total} 条。')
         self.events.put(('image_parse_done', {'total': total, 'completed': completed}))
         self.events.put(('freight_done', {'total': total, 'qualified': 0, 'filtered': 0, 'stopped': self.stop_flag.is_set()}))
@@ -1439,42 +1425,41 @@ class App(tk.Tk):
                     if isinstance(payload, dict):
                         index = int(payload.get('index', -1))
                         row = payload.get('row')
-                        if isinstance(row, ProductRow):
-                            if 0 <= index < len(self.rows):
-                                self._upsert_table_row(self.image_table, index, row)
-                            elif kind == 'image_parse_done':
-                                summary = payload if isinstance(payload, dict) else {}
-                                total = int(summary.get('total', 0))
-                                completed = int(summary.get('completed', 0))
-                                if self.image_merged_export_path:
-                                    export_image_search(self.image_merged_export_path, self.rows)
-                                    self._log(f'搜同款自动解析完成：{completed}/{total}，已生成合并文件：{self.image_merged_export_path}')
-                                self.image_run_status_var.set(f'搜款+解析已完成：共 {len(self.rows)} 条')
-                            elif kind == 'freight_row':
-                                if isinstance(payload, dict):
-                                    index = int(payload.get('index', -1))
-                                    row = payload.get('row')
-                                    if isinstance(row, ProductRow):
-                                        if 0 <= index < len(self.freight_rows):
-                                            self.freight_rows[index] = row
-                                            if row.checked and self.freight_autosave_path:
-                                                append_freight(self.freight_autosave_path, [row])
-                                            self._upsert_table_row(self.freight_table, index, row)
-                                            freight_changed = True
-                                            freight_follow_index = index
-                                        elif kind == 'freight_done':
-                                            self._freight_running = False
-                                            self._freight_paused = False
-                                            self._set_freight_controls()
-                                            summary = payload if isinstance(payload, dict) else {}
-                                            total = int(summary.get('total', 0))
-                                            qualified = int(summary.get('qualified', 0))
-                                            filtered = int(summary.get('filtered', 0))
-                                            stopped = bool(summary.get('stopped'))
-                                            _done_word = '已停止' if stopped else '已完成'
-                                            self.freight_run_status_var.set(f'{_done_word}：共 {total} 条，符合 {qualified} 条，过滤 {filtered} 条')
-                                        elif kind == 'verification_required':
-                                            self._handle_verification_required(payload)
+                        if isinstance(row, ProductRow) and 0 <= index < len(self.rows):
+                            self._upsert_table_row(self.image_table, index, row)
+                            image_changed = True
+                elif kind == 'image_parse_done':
+                    summary = payload if isinstance(payload, dict) else {}
+                    total = int(summary.get('total', 0))
+                    completed = int(summary.get('completed', 0))
+                    if self.image_merged_export_path:
+                        export_image_search(self.image_merged_export_path, self.rows)
+                        self._log(f'搜同款自动解析完成：{completed}/{total}，已生成合并文件：{self.image_merged_export_path}')
+                    self.image_run_status_var.set(f'搜款+解析已完成：共 {len(self.rows)} 条')
+                elif kind == 'freight_row':
+                    if isinstance(payload, dict):
+                        index = int(payload.get('index', -1))
+                        row = payload.get('row')
+                        if isinstance(row, ProductRow) and 0 <= index < len(self.freight_rows):
+                            self.freight_rows[index] = row
+                            if row.checked and self.freight_autosave_path:
+                                append_freight(self.freight_autosave_path, [row])
+                            self._upsert_table_row(self.freight_table, index, row)
+                            freight_changed = True
+                            freight_follow_index = index
+                elif kind == 'freight_done':
+                    self._freight_running = False
+                    self._freight_paused = False
+                    self._set_freight_controls()
+                    summary = payload if isinstance(payload, dict) else {}
+                    total = int(summary.get('total', 0))
+                    qualified = int(summary.get('qualified', 0))
+                    filtered = int(summary.get('filtered', 0))
+                    stopped = bool(summary.get('stopped'))
+                    _done_word = '已停止' if stopped else '已完成'
+                    self.freight_run_status_var.set(f'{_done_word}：共 {total} 条，符合 {qualified} 条，过滤 {filtered} 条')
+                elif kind == 'verification_required':
+                    self._handle_verification_required(payload)
         except queue.Empty:
             pass
         if image_changed:
