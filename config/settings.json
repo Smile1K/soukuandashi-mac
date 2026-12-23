@@ -14,7 +14,7 @@
   "extract_count": 2,
   "image_pickup_rate_filter": false,
   "image_min_pickup_rate_48h": 0,
-  "image_auto_parse": false,
+  "image_auto_parse": true,
   "min_multiple": 1.2,
   "max_multiple": 30,
   "min_order": 1,
