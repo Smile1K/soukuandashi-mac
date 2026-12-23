@@ -1,0 +1,4 @@
+name: Diag
+on: workflow_dispatch
+jobs:/n  t:/n    runs-on: ubuntu-latest
+    steps:/n      - run: echo DIAG_OK
